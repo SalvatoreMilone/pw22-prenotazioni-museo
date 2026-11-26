@@ -1,0 +1,246 @@
+openapi: 3.0.3
+info:
+  title: Prenotazioni visite del museo
+  version: 0.3.0
+  description: Contratto del prototipo PW 22 per uso locale con dati simulati.
+servers:
+  - url: /
+paths:
+  /api/visits:
+    get:
+      operationId: listVisits
+      summary: Elenca le visite in programma
+      description: Elenca tutte le visite future, comprese quelle esaurite, per orario crescente e poi per ID numerico. I posti sono quelli disponibili al momento della lettura.
+      responses:
+        '200':
+          description: Elenco delle visite future. Restituisce un array vuoto se non ce ne sono.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Visit'
+              example:
+                - id: '1'
+                  title: Visita alla collezione permanente
+                  description: Un percorso tra opere e oggetti della collezione del museo.
+                  startsAt: '2027-02-02T10:00:00Z'
+                  availablePlaces: 8
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/bookings:
+    get:
+      operationId: listBookings
+      summary: Consulta le prenotazioni
+      description: Elenca le prenotazioni persistite, comprese quelle di visite passate, dalla più recente. A parità di orario di creazione ordina per riferimento crescente. L'operazione è dimostrativa e disponibile solo in locale.
+      responses:
+        '200':
+          description: Elenco delle prenotazioni. Restituisce un array vuoto quando non ce ne sono.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Booking'
+              example: []
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createBooking
+      summary: Crea una prenotazione
+      description: Crea una prenotazione ospite, controlla la disponibilità e conferma soltanto dopo il commit. Rimuove gli spazi ai margini dei recapiti prima della validazione. I recapiti sono registrati in locale e non sono inclusi nelle risposte. La demo usa recapiti fittizi e non invia messaggi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+            example:
+              visitId: '1'
+              participantCount: 2
+              email: ospite@example.test
+              phone: '+39 000 000 0000'
+      responses:
+        '201':
+          description: Prenotazione registrata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+              example:
+                reference: e7c36725-620e-48d7-9073-7b21ca5f4eac
+                visitId: '1'
+                visitTitle: Visita alla collezione permanente
+                startsAt: '2027-02-02T10:00:00Z'
+                participantCount: 2
+                createdAt: '2027-02-01T13:45:00Z'
+        '400':
+          description: Body assente, JSON malformato, campi inattesi, valori mancanti o invalidi, oppure ID fuori intervallo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Richiesta non valida
+                status: 400
+                detail: Verifica i dati della prenotazione.
+                code: INVALID_REQUEST
+        '404':
+          description: L'identificativo è valido ma la visita non esiste. Codice VISIT_NOT_FOUND.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Visita iniziata (VISIT_CLOSED) o posti insufficienti (INSUFFICIENT_PLACES).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Conflitto con lo stato della visita
+                status: 409
+                detail: I posti disponibili sono insufficienti.
+                code: INSUFFICIENT_PLACES
+        '415':
+          description: Il body non è in formato application/json. Codice UNSUPPORTED_MEDIA_TYPE.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/bookings/{reference}:
+    delete:
+      operationId: cancelBooking
+      summary: Elimina una prenotazione dal registro locale
+      description: Rimuove la prenotazione e rende nuovamente disponibili i posti per una visita futura dopo il commit.
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      responses:
+        '204':
+          description: Prenotazione eliminata. Nessun contenuto.
+        '400':
+          description: Riferimento non valido. Codice INVALID_BOOKING_REFERENCE.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Prenotazione assente o già eliminata. Codice BOOKING_NOT_FOUND.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  responses:
+    InternalError:
+      description: Errore inatteso. Codice INTERNAL_ERROR.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    VisitId:
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+      description: Intero positivo in forma decimale, fino a 9223372036854775807. La stringa conserva la precisione nel browser.
+      example: '1'
+    Visit:
+      type: object
+      required: [id, title, description, startsAt, availablePlaces]
+      properties:
+        id:
+          $ref: '#/components/schemas/VisitId'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        description:
+          type: string
+          minLength: 1
+          maxLength: 320
+        startsAt:
+          type: string
+          format: date-time
+          description: Inizio della visita in UTC, con suffisso Z.
+        availablePlaces:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Zero indica una visita esaurita.
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [visitId, participantCount, email, phone]
+      properties:
+        visitId:
+          $ref: '#/components/schemas/VisitId'
+        participantCount:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: E-mail dell'ospite. Usare un indirizzo fittizio durante la demo.
+        phone:
+          type: string
+          maxLength: 32
+          pattern: '^(?=(?:[^0-9]*[0-9]){6})\+?[0-9(). -]+$'
+          description: Recapito dell'ospite con almeno sei cifre. Usare un numero fittizio durante la demo.
+    Booking:
+      type: object
+      required: [reference, visitId, visitTitle, startsAt, participantCount, createdAt]
+      properties:
+        reference:
+          type: string
+          format: uuid
+        visitId:
+          $ref: '#/components/schemas/VisitId'
+        visitTitle:
+          type: string
+          minLength: 1
+          maxLength: 160
+        startsAt:
+          type: string
+          format: date-time
+          description: Inizio della visita in UTC, con suffisso Z.
+        participantCount:
+          type: integer
+          format: int32
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+          description: Creazione della prenotazione in UTC, con suffisso Z.
+    Problem:
+      type: object
+      description: Risposta Problem Details con un codice applicativo stabile e un messaggio in italiano.
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        code:
+          type: string
+          enum: [INVALID_BOOKING_REFERENCE, BOOKING_NOT_FOUND, INVALID_REQUEST, VISIT_NOT_FOUND, VISIT_CLOSED, INSUFFICIENT_PLACES, UNSUPPORTED_MEDIA_TYPE, INTERNAL_ERROR]
