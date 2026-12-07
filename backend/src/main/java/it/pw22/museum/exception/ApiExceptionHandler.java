@@ -1,5 +1,8 @@
 package it.pw22.museum.exception;
 
+import java.net.URI;
+import java.util.Locale;
+
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -136,6 +139,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      */
     private static ProblemDetail problem(HttpStatus status, String title, String detail, String code) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        if (status == HttpStatus.CONFLICT) {
+            problem.setType(URI.create("urn:pw22:error:" + code.toLowerCase(Locale.ROOT).replace('_', '-')));
+        }
         problem.setTitle(title);
         problem.setProperty("code", code);
         return problem;

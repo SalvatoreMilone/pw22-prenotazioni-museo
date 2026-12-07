@@ -1,11 +1,88 @@
 openapi: 3.0.3
 info:
   title: Prenotazioni visite del museo
-  version: 0.3.0
+  version: 0.4.0
   description: Contratto del prototipo PW 22 per uso locale con dati simulati.
 servers:
   - url: /
 paths:
+  /api/auth/csrf:
+    get:
+      operationId: csrfToken
+      summary: Ottiene il token CSRF e inizializza la sessione
+      description: Conservare il cookie di sessione e inviare il token come X-CSRF-TOKEN nelle scritture. Rileggere dopo login e logout. Risposta non memorizzabile in cache.
+      responses:
+        '200':
+          description: Token della sessione corrente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, headerName]
+                properties:
+                  token:
+                    type: string
+                  headerName:
+                    type: string
+                    enum: [X-CSRF-TOKEN]
+  /api/auth/session:
+    get:
+      operationId: currentAdministrator
+      summary: Verifica la sessione amministratore
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Amministratore autenticato.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username]
+                properties:
+                  username:
+                    type: string
+                    enum: [admin]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: Accede al backoffice
+      description: Richiede cookie e token ottenuti da csrf. Rinnova ID di sessione e token CSRF. Credenziali locali nel README.
+      security:
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+      responses:
+        '204':
+          description: Accesso confermato, nessun contenuto.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: Invalida la sessione ed elimina il cookie
+      security:
+        - CsrfToken: []
+      responses:
+        '204':
+          description: Sessione invalidata, nessun contenuto.
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/visits:
     get:
       operationId: listVisits
@@ -31,9 +108,13 @@ paths:
   /api/bookings:
     get:
       operationId: listBookings
+      security:
+        - SessionCookie: []
       summary: Consulta le prenotazioni
-      description: Elenca le prenotazioni persistite, comprese quelle di visite passate, dalla più recente. A parità di orario di creazione ordina per riferimento crescente. L'operazione è dimostrativa e disponibile solo in locale.
+      description: Registro riservato all'amministratore. Elenca le prenotazioni persistite, comprese quelle di visite passate, dalla più recente. A parità di orario di creazione ordina per riferimento crescente.
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '200':
           description: Elenco delle prenotazioni. Restituisce un array vuoto quando non ce ne sono.
           content:
@@ -47,6 +128,8 @@ paths:
           $ref: '#/components/responses/InternalError'
     post:
       operationId: createBooking
+      security:
+        - CsrfToken: []
       summary: Crea una prenotazione
       description: Crea una prenotazione ospite, controlla la disponibilità e conferma soltanto dopo il commit. Rimuove gli spazi ai margini dei recapiti prima della validazione. I recapiti sono registrati in locale e non sono inclusi nelle risposte. La demo usa recapiti fittizi e non invia messaggi.
       requestBody:
@@ -61,6 +144,8 @@ paths:
               email: ospite@example.test
               phone: '+39 000 000 0000'
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '201':
           description: Prenotazione registrata.
           content:
@@ -99,8 +184,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
               example:
-                type: about:blank
-                title: Conflitto con lo stato della visita
+                type: urn:pw22:error:insufficient-places
+                title: Posti insufficienti
                 status: 409
                 detail: I posti disponibili sono insufficienti.
                 code: INSUFFICIENT_PLACES
@@ -115,6 +200,9 @@ paths:
   /api/bookings/{reference}:
     delete:
       operationId: cancelBooking
+      security:
+        - SessionCookie: []
+          CsrfToken: []
       summary: Elimina una prenotazione dal registro locale
       description: Rimuove la prenotazione e rende nuovamente disponibili i posti per una visita futura dopo il commit.
       parameters:
@@ -126,6 +214,10 @@ paths:
             format: uuid
             pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '204':
           description: Prenotazione eliminata. Nessun contenuto.
         '400':
@@ -143,7 +235,30 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Sessione HttpOnly/SameSite=Lax, 30 minuti di inattività. Autenticazione amministratore tramite login.
+    CsrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: Token ottenuto da csrf con lo stesso cookie della richiesta. Rileggere dopo login e logout.
   responses:
+    Unauthorized:
+      description: Credenziali errate oppure sessione amministratore assente o scaduta.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Token CSRF assente/non valido oppure accesso non autorizzato.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     InternalError:
       description: Errore inatteso. Codice INTERNAL_ERROR.
       content:
@@ -243,4 +358,4 @@ components:
           type: string
         code:
           type: string
-          enum: [INVALID_BOOKING_REFERENCE, BOOKING_NOT_FOUND, INVALID_REQUEST, VISIT_NOT_FOUND, VISIT_CLOSED, INSUFFICIENT_PLACES, UNSUPPORTED_MEDIA_TYPE, INTERNAL_ERROR]
+          enum: [INVALID_BOOKING_REFERENCE, BOOKING_NOT_FOUND, INVALID_REQUEST, VISIT_NOT_FOUND, VISIT_CLOSED, INSUFFICIENT_PLACES, UNSUPPORTED_MEDIA_TYPE, INTERNAL_ERROR, UNAUTHORIZED, FORBIDDEN]

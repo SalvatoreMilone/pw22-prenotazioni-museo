@@ -4,7 +4,6 @@ import { QrCodeIcon, Trash2Icon } from "lucide-react";
 import { BookingQrCode } from "@/components/BookingQrCode";
 import { CustomSelect } from "@/components/CustomSelect";
 import { Modal } from "@/components/Modal";
-import { VisitMultiCombobox } from "@/components/VisitMultiCombobox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -12,9 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format-date";
 import { ApiError, deleteBooking, listBookings } from "@/services/bookings";
+import { useNavigate } from "react-router";
 import type { Booking } from "@/types/booking";
 
-type BookingOrder = "registration" | "visit";
+type BookingOrder = "registration-desc" | "registration-asc" | "visit-asc" | "visit-desc";
 
 /**
  * Show and manage the bookings in the local museum register.
@@ -22,6 +22,7 @@ type BookingOrder = "registration" | "visit";
  * @returns The register page.
  */
 export function BookingsPage() {
+  const navigate = useNavigate();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -30,18 +31,16 @@ export function BookingsPage() {
   const [confirmationReference, setConfirmationReference] = useState("");
   const [deleteMessage, setDeleteMessage] = useState("");
   const [searchText, setSearchText] = useState("");
-  const [order, setOrder] = useState<BookingOrder>("registration");
-  const [selectedVisitTitles, setSelectedVisitTitles] = useState<string[]>([]);
+  const [order, setOrder] = useState<BookingOrder>("registration-desc");
   const [qrReference, setQrReference] = useState("");
-  const visitTitles = [...new Set(bookings.map((booking) => booking.visitTitle))].sort((left, right) => left.localeCompare(right, "it"));
   const normalizedSearch = searchText.trim().toLocaleLowerCase("it");
   const visibleBookings = bookings
-    .filter((booking) => selectedVisitTitles.length === 0 || selectedVisitTitles.includes(booking.visitTitle))
     .filter((booking) => !normalizedSearch || `${booking.reference} ${booking.visitTitle}`.toLocaleLowerCase("it").includes(normalizedSearch))
     .sort((left, right) => {
-      const leftDate = order === "registration" ? left.createdAt : left.startsAt;
-      const rightDate = order === "registration" ? right.createdAt : right.startsAt;
-      return Date.parse(rightDate) - Date.parse(leftDate);
+      const leftDate = order.startsWith("registration") ? left.createdAt : left.startsAt;
+      const rightDate = order.startsWith("registration") ? right.createdAt : right.startsAt;
+      const difference = Date.parse(leftDate) - Date.parse(rightDate);
+      return (order.endsWith("asc") ? difference : -difference) || left.reference.localeCompare(right.reference);
     });
   const bookingToDelete = bookings.find((booking) => booking.reference === confirmationReference);
 
@@ -55,6 +54,10 @@ export function BookingsPage() {
         const register = await listBookings(request.signal);
         if (!request.signal.aborted) setBookings(register);
       } catch (error) {
+        if (!request.signal.aborted && error instanceof ApiError && error.status === 401) {
+          void navigate("/backoffice", { replace: true });
+          return;
+        }
         if (!request.signal.aborted) {
           setLoadError(error instanceof ApiError ? error.message : "Non è stato possibile caricare le prenotazioni.");
         }
@@ -69,7 +72,7 @@ export function BookingsPage() {
     return function cancelRead() {
       request.abort();
     };
-  }, [refresh]);
+  }, [refresh, navigate]);
 
   /** Request another read of the register after an error. */
   function retryRead() {
@@ -85,12 +88,7 @@ export function BookingsPage() {
 
   /** Store the selected date field used to order the loaded register. */
   function changeOrder(value: string) {
-    setOrder(value === "visit" ? "visit" : "registration");
-  }
-
-  /** Store all visit titles selected in the local filter. */
-  function changeVisitTitles(titles: string[]) {
-    setSelectedVisitTitles(titles);
+    if (value === "registration-desc" || value === "registration-asc" || value === "visit-asc" || value === "visit-desc") setOrder(value);
   }
 
   /** Open the confirmation dialog for one booking. */
@@ -132,6 +130,10 @@ export function BookingsPage() {
       setDeleteMessage("Prenotazione eliminata.");
       setConfirmationReference("");
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        void navigate("/backoffice", { replace: true });
+        return;
+      }
       if (error instanceof ApiError && error.status === 404) {
         setBookings((currentBookings) => currentBookings.filter((booking) => booking.reference !== reference));
         setDeleteMessage("La prenotazione era già assente. Il registro è stato aggiornato.");
@@ -180,7 +182,7 @@ export function BookingsPage() {
       )}
       {!loading && !loadError && bookings.length > 0 && (
         <>
-          <section aria-label="Filtri del registro" className="grid gap-4 rounded-lg border bg-background p-4 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1fr)_14rem_minmax(14rem,1fr)]">
+          <section aria-label="Ricerca e ordinamento del registro" className="grid gap-4 rounded-lg border bg-background p-4 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm font-medium" htmlFor="ricerca-prenotazioni">
               Cerca riferimento o visita
               <Input id="ricerca-prenotazioni" type="search" value={searchText} onChange={changeSearch} />
@@ -188,20 +190,18 @@ export function BookingsPage() {
             <div className="grid gap-1.5 text-sm font-medium">
               <label htmlFor="ordinamento-prenotazioni">Ordina per</label>
               <CustomSelect id="ordinamento-prenotazioni" value={order} onValueChange={changeOrder} options={[
-                { value: "registration", label: "Data di registrazione" },
-                { value: "visit", label: "Data della visita" },
+                { value: "registration-desc", label: "Registrazione: più recenti" },
+                { value: "registration-asc", label: "Registrazione: meno recenti" },
+                { value: "visit-asc", label: "Visita: prima le più vicine" },
+                { value: "visit-desc", label: "Visita: prima le più lontane" },
               ]} />
-            </div>
-            <div className="grid gap-1.5 text-sm font-medium">
-              <label htmlFor="filtro-visite">Tipologie di visita</label>
-              <VisitMultiCombobox id="filtro-visite" options={visitTitles} value={selectedVisitTitles} onValueChange={changeVisitTitles} />
             </div>
           </section>
           {visibleBookings.length === 0 ? (
             <Empty className="border bg-background">
               <EmptyHeader>
                 <EmptyTitle>Nessun risultato</EmptyTitle>
-                <EmptyDescription>Modifica la ricerca o le tipologie selezionate.</EmptyDescription>
+                <EmptyDescription>Modifica la ricerca.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (

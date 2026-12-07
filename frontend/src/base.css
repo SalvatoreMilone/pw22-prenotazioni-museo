@@ -1,0 +1,12 @@
+/* Hallmark Studio base, adapted to existing shadcn data-slot components. */
+html, body { overflow-x: clip; }
+html { scrollbar-color: var(--color-muted) var(--color-paper); }
+body { font-family: var(--font-body); caret-color: var(--color-accent); }
+::selection { background: var(--color-mark); color: var(--color-mark-ink); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+h1, h2, h3 { font-family: var(--font-display); overflow-wrap: break-word; min-width: 0; }
+a, button { -webkit-tap-highlight-color: var(--color-rule); }
+button:disabled { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

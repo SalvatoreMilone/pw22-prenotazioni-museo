@@ -84,6 +84,10 @@ export function VisitsPage() {
    */
   function selectVisit(value: string) {
     setVisitId(value);
+    const visit = bookableVisits.find((item) => item.id === value);
+    if (visit && Number(participantCount) > visit.availablePlaces) {
+      setParticipantCount(String(visit.availablePlaces));
+    }
     setVisitError("");
     setCountError("");
   }
@@ -99,7 +103,13 @@ export function VisitsPage() {
    * @param event - The change in the participant count.
    */
   function changeParticipantCount(event: ChangeEvent<HTMLInputElement>) {
-    setParticipantCount(event.target.value);
+    const value = event.target.value;
+    if (selectedVisit && Number(value) > selectedVisit.availablePlaces) {
+      setParticipantCount(String(selectedVisit.availablePlaces));
+      setCountError(`Puoi prenotare al massimo ${selectedVisit.availablePlaces} partecipanti.`);
+      return;
+    }
+    setParticipantCount(value);
     setCountError("");
   }
 
@@ -187,58 +197,26 @@ export function VisitsPage() {
   const controlsDisabled = !visitDataReady || submitting || bookableVisits.length === 0;
 
   return (
-    <div className="grid gap-8">
+    <div className="booking-page grid gap-8">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Visite disponibili</h1>
-        <p className="mt-2 max-w-xl text-muted-foreground">
-          Scegli una visita e prova la prenotazione al Museo del Borgo, museo simulato.
-        </p>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Le visite del Museo del Borgo</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Demo didattica con visite e orari di prenotazione simulati.
+          Scegli un percorso e prenota la tua visita al museo.
         </p>
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-        <section aria-labelledby="orari" className="grid min-w-0 gap-3">
-          <h2 id="orari" className="text-xl font-semibold">Calendario delle visite</h2>
-          {loading && <p role="status" className="text-sm text-muted-foreground">Caricamento delle visite…</p>}
-          {loadError && (
-            <Alert variant="destructive">
-              <AlertTitle>Visite non disponibili</AlertTitle>
-              <AlertDescription>
-                <p>{loadError}</p>
-                <Button type="button" variant="outline" onClick={refreshVisits} className="mt-2 w-fit">
-                  Riprova
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          {visitDataReady && visits.length === 0 && (
-            <Empty className="border bg-background">
-              <EmptyHeader>
-                <EmptyTitle>Nessuna visita in programma</EmptyTitle>
-                <EmptyDescription>Al momento non ci sono visite future nel calendario.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-          {visitDataReady && visits.length > 0 && (
-            <div className="visit-catalog grid min-w-0 gap-4 sm:grid-cols-2">
-              {visits.map((visit) => (
-                <VisitCard key={visit.id} visit={visit} />
-              ))}
-            </div>
-          )}
-        </section>
-        <section aria-labelledby="prenota" className="grid min-w-0 gap-4 rounded-lg border bg-background p-5">
+      <div className="booking-layout">
+        <section aria-labelledby="prenota" className="booking-sheet grid min-w-0 gap-6">
           <div className="grid gap-1">
-            <h2 id="prenota" className="text-xl font-semibold">Prenota come ospite</h2>
-            <p id="contatti-demo" className="text-sm text-muted-foreground">Usa recapiti di prova. La demo non invia e-mail.</p>
+            <h2 id="prenota" className="text-xl font-semibold">Prenota una visita</h2>
+            <p className="text-sm text-muted-foreground">Scegli il percorso, indica i partecipanti e lascia i recapiti.</p>
+            <p id="contatti-demo" className="text-sm text-muted-foreground">Usa recapiti fittizi. Non vengono inviate e-mail.</p>
           </div>
           {visitDataReady && visits.length > 0 && bookableVisits.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">Tutte le visite in programma sono esaurite.</p>
           )}
           <form noValidate onSubmit={submitBooking} className="grid gap-4">
-            <FieldGroup className="gap-4">
-              <Field data-invalid={Boolean(visitError) || undefined} data-disabled={controlsDisabled || undefined}>
+            <FieldGroup className="booking-fields gap-4">
+              <Field className="booking-visit-field" data-invalid={Boolean(visitError) || undefined} data-disabled={controlsDisabled || undefined}>
                 <FieldLabel htmlFor="visita">Visita</FieldLabel>
                 <CustomSelect
                   id="visita"
@@ -304,7 +282,12 @@ export function VisitsPage() {
                 {phoneError && <FieldError id="telefono-errore">{phoneError}</FieldError>}
               </Field>
             </FieldGroup>
-            <Button type="submit" disabled={controlsDisabled}>
+            {selectedVisit && <div className="booking-summary" aria-live="polite">
+              <p>{selectedVisit.title}</p>
+              <time dateTime={selectedVisit.startsAt}>{formatDateTime(selectedVisit.startsAt)}</time>
+              <p>Partecipanti: {participantCount || "Da indicare"}</p>
+            </div>}
+            <Button type="submit" disabled={controlsDisabled} className="min-h-12">
               {submitting ? "Invio in corso…" : "Conferma prenotazione"}
             </Button>
           </form>
@@ -313,6 +296,36 @@ export function VisitsPage() {
               <AlertTitle>Prenotazione non confermata</AlertTitle>
               <AlertDescription>{submitError}</AlertDescription>
             </Alert>
+          )}
+        </section>
+        <section aria-labelledby="orari" className="grid min-w-0 gap-3">
+          <h2 id="orari" className="text-xl font-semibold">Calendario delle visite</h2>
+          {loading && <p role="status" className="text-sm text-muted-foreground">Caricamento delle visite…</p>}
+          {loadError && (
+            <Alert variant="destructive">
+              <AlertTitle>Visite non disponibili</AlertTitle>
+              <AlertDescription>
+                <p>{loadError}</p>
+                <Button type="button" variant="outline" onClick={refreshVisits} className="mt-2 w-fit">
+                  Riprova
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {visitDataReady && visits.length === 0 && (
+            <Empty className="border bg-background">
+              <EmptyHeader>
+                <EmptyTitle>Nessuna visita in programma</EmptyTitle>
+                <EmptyDescription>Al momento non ci sono visite future nel calendario.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+          {visitDataReady && visits.length > 0 && (
+            <div className="visit-catalog grid min-w-0 gap-4 sm:grid-cols-2">
+              {visits.map((visit) => (
+                <VisitCard key={visit.id} visit={visit} />
+              ))}
+            </div>
           )}
         </section>
       </div>

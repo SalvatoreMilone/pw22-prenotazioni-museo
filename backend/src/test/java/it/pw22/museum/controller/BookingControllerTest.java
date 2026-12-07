@@ -175,7 +175,7 @@ class BookingControllerTest {
      * @throws Exception if MVC cannot process the request
      */
     private void expectBookingProblem(String id, int expectedStatus, String code) throws Exception {
-        mvc.perform(post("/api/bookings")
+        var response = mvc.perform(post("/api/bookings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"visitId":"%s","participantCount":1,"email":"guest@example.test","phone":"+39 000 000 0000"}
@@ -185,6 +185,10 @@ class BookingControllerTest {
                 .andExpect(jsonPath("$.status").value(expectedStatus))
                 .andExpect(jsonPath("$.code").value(code))
                 .andExpect(jsonPath("$.trace").doesNotExist());
+        if (expectedStatus == 409) {
+            response.andExpect(jsonPath("$.type").value(
+                    "urn:pw22:error:" + code.toLowerCase(java.util.Locale.ROOT).replace('_', '-')));
+        }
     }
 
     /** Supplies known outcomes for the HTTP contract tests. */

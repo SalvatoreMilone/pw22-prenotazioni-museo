@@ -36,7 +36,7 @@ export function CustomSelect({
   return (
     <Select.Root items={options} value={value || null} onValueChange={selectValue}>
       <Select.Trigger id={id} disabled={disabled} aria-invalid={invalid} aria-describedby={describedBy} className={`flex h-9 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 ${className}`}>
-        <Select.Value>{selectedLabel ?? placeholder}</Select.Value>
+        <Select.Value className="min-w-0 whitespace-normal text-left">{selectedLabel ?? placeholder}</Select.Value>
         <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />
       </Select.Trigger>
       <Select.Portal>

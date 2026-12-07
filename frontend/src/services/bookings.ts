@@ -1,6 +1,6 @@
 import type { Booking, CreateBookingRequest, Visit } from "@/types/booking";
+import { apiRoot, csrfHeaders } from "./http";
 
-const apiRoot = "/api";
 const maxInt32 = 2_147_483_647;
 const maxVisitId = "9223372036854775807";
 const uuidPattern = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
@@ -60,11 +60,12 @@ export async function listBookings(signal: AbortSignal): Promise<Booking[]> {
  * @throws BookingOutcomeUnknown if the server cannot confirm the result.
  */
 export async function createBooking(booking: CreateBookingRequest): Promise<Booking> {
+  const headers = await csrfHeaders();
   let response: Response;
   try {
     response = await fetch(`${apiRoot}/bookings`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify(booking),
     });
   } catch {
@@ -94,10 +95,12 @@ export async function createBooking(booking: CreateBookingRequest): Promise<Book
  * @throws Error if the network fails or the server returns an unexpected success status.
  */
 export async function deleteBooking(reference: string): Promise<void> {
+  const headers = await csrfHeaders();
   let response: Response;
   try {
     response = await fetch(`${apiRoot}/bookings/${encodeURIComponent(reference)}`, {
       method: "DELETE",
+      headers,
     });
   } catch {
     throw new Error("La rete non ha confermato l'eliminazione. Aggiorna il registro prima di riprovare.");

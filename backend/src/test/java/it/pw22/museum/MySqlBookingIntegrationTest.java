@@ -1,6 +1,8 @@
 package it.pw22.museum;
 
 import java.net.URI;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -60,8 +63,29 @@ class MySqlBookingIntegrationTest {
     @Autowired
     private PlatformTransactionManager transactions;
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT)
+            .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+    private String csrfToken;
     private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @BeforeEach
+    void authenticateAdministrator() throws Exception {
+        csrfToken = readCsrfToken();
+        var request = HttpRequest.newBuilder(address("/api/auth/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("X-CSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.ofString("username=admin&password=IntegrationTest2026"))
+                .build();
+        assertEquals(204, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+        csrfToken = readCsrfToken();
+    }
+
+    private String readCsrfToken() throws Exception {
+        var request = HttpRequest.newBuilder(address("/api/auth/csrf")).GET().build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        return mapper.readTree(response.body()).path("token").stringValue();
+    }
 
     /**
      * Configure the server to use the isolated test database and application account.
@@ -70,6 +94,7 @@ class MySqlBookingIntegrationTest {
      */
     @DynamicPropertySource
     static void databaseSettings(DynamicPropertyRegistry registry) {
+        registry.add("pw22.admin.password", () -> "IntegrationTest2026");
         registry.add("spring.datasource.url", () -> requiredEnvironment("PW22_TEST_DB_URL"));
         registry.add("spring.datasource.username", () -> requiredEnvironment("PW22_TEST_DB_USERNAME"));
         registry.add("spring.datasource.password", () -> requiredEnvironment("PW22_TEST_DB_PASSWORD"));
@@ -287,6 +312,7 @@ class MySqlBookingIntegrationTest {
      */
     private HttpRequest postBooking(long visitId, int participantCount) {
         return HttpRequest.newBuilder(address("/api/bookings")).timeout(REQUEST_TIMEOUT)
+                .header("X-CSRF-TOKEN", csrfToken)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("""
                         {"visitId":"%d","participantCount":%d,"email":" %s ","phone":" %s "}
@@ -302,6 +328,7 @@ class MySqlBookingIntegrationTest {
      */
     private HttpRequest deleteBooking(String reference) {
         return HttpRequest.newBuilder(address("/api/bookings/" + reference)).timeout(REQUEST_TIMEOUT)
+                .header("X-CSRF-TOKEN", csrfToken)
                 .DELETE()
                 .build();
     }

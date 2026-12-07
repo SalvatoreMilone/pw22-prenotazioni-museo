@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      PW22_ADMIN_PASSWORD: ${PW22_ADMIN_PASSWORD:-MuseoLocale!2026}
+      PW22_DB_URL: jdbc:mysql://mysql:3306/pw22_demo?connectionTimeZone=%2B00:00&forceConnectionTimeZoneToSession=true
+      PW22_DB_USERNAME: pw22_app
+      PW22_DB_PASSWORD: pw22_demo_app
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4.13.1
+    environment:
+      MYSQL_DATABASE: pw22_demo
+      MYSQL_ROOT_PASSWORD: pw22_demo_root
+    command: ["--default-time-zone=+00:00"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - ./database/docker-init.sql:/docker-entrypoint-initdb.d/03-app-user.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=pw22_demo_app mysql --protocol=TCP --host=127.0.0.1 --user=pw22_app --database=pw22_demo --execute='SELECT id FROM visit_slot LIMIT 1; SELECT reference FROM booking LIMIT 1;' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+
+volumes:
+  mysql_data:
